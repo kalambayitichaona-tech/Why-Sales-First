@@ -149,6 +149,7 @@ function show(title, lines, note) {
   ul.append(...lines.map(t => Object.assign(document.createElement('li'), { textContent: t })));
   $('answer').replaceChildren(h, ul, p);
   $('answer').hidden = false;
+  $('answer').scrollIntoView({ block: 'start' });
 }
 
 const detail = c => `${c.n}: ${money(c.was)} → ${money(c.is)}`;
@@ -191,6 +192,7 @@ $('file').addEventListener('change', async e => {
   else load(await f.arrayBuffer(), 'array');
 });
 $('sample').addEventListener('click', async () => {
+  $('file').value = '';
   try {
     const res = await fetch('sample-sales.csv');
     if (!res.ok) throw new Error();
