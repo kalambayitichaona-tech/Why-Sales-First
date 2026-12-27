@@ -82,6 +82,14 @@ function summarise() {
   $('summary').replaceChildren(title, ...items);
 }
 
+const TABS = ['overview', 'products', 'places', 'customers'];
+function showTab(name) {
+  for (const t of TABS) {
+    $(t).hidden = t !== name;
+    $('tab-' + t).setAttribute('aria-selected', String(t === name));
+  }
+}
+
 function showColumns(open) {
   $('map').hidden = !open;
   $('colBtn').setAttribute('aria-expanded', String(open));
@@ -143,39 +151,43 @@ function dashboard(list, total, product) {
     return box;
   }));
 
-  const extra = [];
-  const chart = (title, data, share) => {
+  const panes = { years: [], moreProducts: [], places: [], customers: [] };
+  const chart = (pane, title, data, share) => {
     if (!data.length) return;
     const box = document.createElement('div');
     bars(box, data, share);
-    extra.push(card(title, box));
+    panes[pane].push(card(title, box));
   };
   const years = new Map();
   for (const x of list) years.set(x.date.key.slice(0, 4), (years.get(x.date.key.slice(0, 4)) || 0) + x.amount);
-  if (years.size > 1) chart('Sales by year', [...years].sort());
+  if (years.size > 1) chart('years', 'Sales by year', [...years].sort());
 
   const byProduct = sumBy(list, product, sales);
-  if (byProduct.length > 5) chart('Lowest selling products', byProduct.slice(-5).reverse());
+  if (byProduct.length > 5) chart('moreProducts', 'Lowest selling products', byProduct.slice(-5).reverse());
   if (profitCol) {
-    chart('Products losing money', sumBy(list, product, num(profitCol)).filter(d => d[1] < 0).reverse().slice(0, 5));
+    chart('moreProducts', 'Products losing money', sumBy(list, product, num(profitCol)).filter(d => d[1] < 0).reverse().slice(0, 5));
   }
   const used = new Set([product]);
-  for (const [title, words, share] of [
-    ['Sales by category', ['category', 'kategori'], true],
-    ['Sales by sub-category', ['sub-category', 'subcategory', 'sub category']],
-    ['Sales by segment', ['segment'], true],
-    ['Sales by region', ['region', 'bölge'], true],
-    ['Top states', ['state/province', 'state', 'province']],
-    ['Top cities', ['city', 'şehir']],
-    ['Top customers', ['customer name', 'customer', 'müşteri']]
+  for (const [pane, title, words, share] of [
+    ['moreProducts', 'Sales by category', ['category', 'kategori'], true],
+    ['moreProducts', 'Sales by sub-category', ['sub-category', 'subcategory', 'sub category']],
+    ['customers', 'Sales by segment', ['segment'], true],
+    ['places', 'Sales by region', ['region', 'bölge'], true],
+    ['places', 'Top states', ['state/province', 'state', 'province']],
+    ['places', 'Top cities', ['city', 'şehir']],
+    ['customers', 'Top customers', ['customer name', 'customer', 'müşteri']]
   ]) {
     const c = col(words);
     if (!c || used.has(c)) continue;
     used.add(c);
     const data = sumBy(list, c, sales);
-    chart(title, data.slice(0, share ? 8 : 10), share && total > 0 && data.every(d => d[1] >= 0) ? total : 0);
+    chart(pane, title, data.slice(0, share ? 8 : 10), share && total > 0 && data.every(d => d[1] >= 0) ? total : 0);
   }
-  $('extra').replaceChildren(...extra);
+  for (const [id, cards] of Object.entries(panes)) $(id).replaceChildren(...cards);
+  // A tab with nothing to show is hidden.
+  $('tab-places').hidden = !panes.places.length;
+  $('tab-customers').hidden = !panes.customers.length;
+  showTab('overview');
 }
 
 function drawMonths() {
@@ -372,7 +384,11 @@ $('sample').addEventListener('click', async () => {
 });
 $('go').addEventListener('click', () => {
   analyse();
-  if (!$('out').hidden) { showColumns(false); $('kpis').scrollIntoView(); }
+  if (!$('out').hidden) { showColumns(false); $('out').scrollIntoView(); }
+});
+for (const t of TABS) $('tab-' + t).addEventListener('click', () => {
+  showTab(t);
+  if ($('tabs').getBoundingClientRect().top <= 0) $('out').scrollIntoView();
 });
 $('colBtn').addEventListener('click', () => showColumns($('map').hidden));
 $('allMonths').addEventListener('click', () => { showAll = !showAll; drawMonths(); });

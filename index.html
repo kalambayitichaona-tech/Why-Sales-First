@@ -29,6 +29,10 @@ button.alt{background:transparent;color:#fff}
 .bar{display:grid;grid-template-columns:minmax(0,35%) 1fr auto;gap:8px;align-items:center;margin-top:10px;font-size:14px}
 .bar i{display:block;height:12px;border-radius:6px;background:#c4a5ff}
 ul{margin:0;padding-left:20px}li{margin-bottom:10px}
+#tabs{display:flex;gap:4px;position:sticky;top:0;z-index:1;margin-top:14px;padding:6px;background:#2a0f57;border:1px solid #6b46b8;border-radius:14px}
+#tabs button{flex:1;min-width:0;min-height:44px;margin:0;padding:0 2px;border:0;background:transparent;color:#e9e0ff;font-size:14px}
+#tabs button[aria-selected="true"]{background:#c4a5ff;color:#2a0f57}
+#tabs button[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -56,15 +60,28 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
 </div>
 
 <div id="out" hidden>
+  <div id="tabs" role="tablist" aria-label="Dashboard">
+    <button role="tab" id="tab-overview" aria-controls="overview">Overview</button>
+    <button role="tab" id="tab-products" aria-controls="products">Products</button>
+    <button role="tab" id="tab-places" aria-controls="places">Places</button>
+    <button role="tab" id="tab-customers" aria-controls="customers">Customers</button>
+  </div>
+  <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
   <div class="row" id="kpis"></div>
   <div class="card"><h2>Monthly sales</h2><div id="months"></div><button class="alt" id="allMonths" hidden></button></div>
-  <div class="card"><h2>Top products</h2><div id="top"></div></div>
-  <div id="extra"></div>
+  <div id="years"></div>
   <div class="card"><h2>Compare months</h2><div class="row"><label>First month<select id="mAm"></select></label><label>Year<select id="mAy"></select></label></div>
     <div class="row"><label>Second month<select id="mBm"></select></label><label>Year<select id="mBy"></select></label></div>
     <button id="cmp">Compare</button></div>
   <div class="row"><button class="alt" id="why">Why?</button><button id="fix">Fix it</button></div>
   <div class="card" id="answer" role="status" hidden></div>
+  </div>
+  <div id="products" role="tabpanel" aria-labelledby="tab-products" hidden>
+  <div class="card"><h2>Top products</h2><div id="top"></div></div>
+  <div id="moreProducts"></div>
+  </div>
+  <div id="places" role="tabpanel" aria-labelledby="tab-places" hidden></div>
+  <div id="customers" role="tabpanel" aria-labelledby="tab-customers" hidden></div>
 </div>
 </main>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
