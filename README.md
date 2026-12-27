@@ -9,7 +9,7 @@ Upload sales data, see why sales changed and how to fix it.
 - **Why?** compares the last two months by product
 - **Fix it** gives simple rule-based suggestions
 
-Your file is read in your browser and is not uploaded anywhere. An internet connection is needed to load the Excel reader (SheetJS).
+Your file is read in your browser and is not uploaded anywhere. It can be installed on a phone (Chrome menu, then Install app) and works offline after the first visit.
 
 ## Run it
 Host the folder on any static host (for example Vercel), then open the page. `sample-sales.csv` is made-up test data.
