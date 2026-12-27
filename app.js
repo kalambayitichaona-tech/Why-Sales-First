@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
-let rows = [], result = null, showAll = false;
+let rows = [], result = null, data = null;
+let tableSort = { key: 'Sales', down: true }, tableAll = false;
 
 const money = n => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const monthName = k => new Date(k + '-01T12:00:00').toLocaleString('en', { month: 'short', year: 'numeric' });
@@ -82,7 +83,7 @@ function summarise() {
   $('summary').replaceChildren(title, ...items);
 }
 
-const TABS = ['overview', 'products', 'places', 'customers'];
+const TABS = ['overview', 'products', 'places', 'customers', 'table'];
 function showTab(name) {
   for (const t of TABS) {
     $(t).hidden = t !== name;
@@ -111,91 +112,318 @@ function card(title, ...children) {
   return box;
 }
 
-// Adds up amounts for each value in a column, biggest first.
-function sumBy(list, col, value) {
-  const map = new Map();
-  for (const x of list) {
-    const k = String(x.r[col]).trim() || '(blank)';
-    map.set(k, (map.get(k) || 0) + value(x));
-  }
-  return [...map].sort((a, b) => b[1] - a[1]);
+// Extra columns the dashboard can use. A missing one is left out.
+const COLUMNS = {
+  order: ['order id', 'order_id', 'invoice', 'receipt', 'order number'],
+  profit: ['profit', 'kâr'],
+  qty: ['quantity', 'qty', 'adet', 'miktar'],
+  category: ['category', 'kategori'],
+  sub: ['sub-category', 'subcategory', 'sub category'],
+  segment: ['segment'],
+  region: ['region', 'bölge'],
+  state: ['state/province', 'state', 'province'],
+  city: ['city', 'şehir'],
+  customer: ['customer name', 'customer', 'müşteri']
+};
+const FILTERS = [['fCategory', 'category'], ['fRegion', 'region'], ['fSegment', 'segment']];
+
+const valueOf = (x, col) => String(x.r[col]).trim() || '(blank)';
+const number = (x, col) => { const n = toNumber(x.r[col]); return Number.isFinite(n) ? n : 0; };
+
+function element(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  e.append(...children);
+  return e;
 }
 
-// Builds only the figures and charts that the file has columns for.
-function dashboard(list, total, product) {
-  const heads = Object.keys(rows[0]);
-  const col = words => findColumn(heads, words);
-  const orderCol = col(['order id', 'order_id', 'invoice', 'receipt', 'order number']);
-  const profitCol = col(['profit', 'kâr']);
-  const qtyCol = col(['quantity', 'qty', 'adet', 'miktar']);
-  const num = c => x => { const n = toNumber(x.r[c]); return Number.isFinite(n) ? n : 0; };
-  const add = c => list.reduce((s, x) => s + num(c)(x), 0);
-  const sales = x => x.amount;
+function svg(tag, attributes, text) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
 
-  const kpis = [['Total sales', money(total)], ['Sales rows', money(list.length)]];
-  if (orderCol) {
-    const orders = new Set(list.map(x => String(x.r[orderCol]).trim()).filter(Boolean)).size;
-    if (orders) kpis.push(['Orders', money(orders)], ['Average order', money(total / orders)]);
+// Sales, profit, orders and units for a set of rows.
+function totalsOf(list) {
+  const { order, profit, qty } = data.cols;
+  const t = { Sales: 0, Rows: list.length };
+  const orders = new Set();
+  if (profit) t.Profit = 0;
+  if (qty) t.Units = 0;
+  for (const x of list) {
+    t.Sales += x.amount;
+    if (profit) t.Profit += number(x, profit);
+    if (qty) t.Units += number(x, qty);
+    if (order) { const id = String(x.r[order]).trim(); if (id) orders.add(id); }
   }
-  if (profitCol) {
-    const profit = add(profitCol);
-    kpis.push(['Total profit', money(profit)]);
-    if (total > 0) kpis.push(['Profit margin', (profit / total * 100).toFixed(1) + '%']);
+  if (profit) t.Margin = t.Sales > 0 ? t.Profit / t.Sales * 100 : null;
+  if (orders.size) { t.Orders = orders.size; t['Average order'] = t.Sales / orders.size; }
+  return t;
+}
+
+function groupBy(list, keyOf) {
+  const map = new Map();
+  for (const x of list) {
+    const k = keyOf(x);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(x);
   }
-  if (qtyCol) kpis.push(['Units sold', money(add(qtyCol))]);
-  $('kpis').replaceChildren(...kpis.map(([label, value]) => {
-    const box = document.createElement('div'), a = document.createElement('div'), b = document.createElement('div');
-    box.className = 'card'; a.className = 'muted'; b.className = 'big';
-    a.textContent = label; b.textContent = value;
-    box.append(a, b);
+  return map;
+}
+
+// Adds up a value for each name, biggest first.
+function sumBy(list, col, value) {
+  return [...groupBy(list, x => col === data.product ? x.name : valueOf(x, col))]
+    .map(([k, group]) => [k, group.reduce((s, x) => s + value(x), 0)])
+    .sort((a, b) => b[1] - a[1]);
+}
+
+function setupFilters() {
+  const options = values => [new Option('All', ''), ...values.map(([v, label]) => new Option(label ?? v, v))];
+  const years = [...new Set(data.list.map(x => x.date.key.slice(0, 4)))].sort();
+  $('fYear').replaceChildren(...options(years.map(y => [y])));
+  $('fMonth').replaceChildren(...options(Array.from({ length: 12 }, (_, i) =>
+    [String(i + 1).padStart(2, '0'), new Date(2000, i, 1).toLocaleString('en', { month: 'long' })])));
+  for (const [id, key] of FILTERS) {
+    const col = data.cols[key];
+    $(id).parentElement.hidden = !col;
+    $(id).replaceChildren(...options(col ? [...new Set(data.list.map(x => valueOf(x, col)))].sort().map(v => [v]) : []));
+  }
+}
+
+function filterText() {
+  return ['fYear', 'fMonth', ...FILTERS.map(f => f[0])]
+    .filter(id => $(id).value).map(id => $(id).selectedOptions[0].text).join(', ');
+}
+
+// Rows for the chosen filters, and the same rows a year earlier.
+function filtered() {
+  const scope = data.list.filter(x => FILTERS.every(([id, key]) => !$(id).value || valueOf(x, data.cols[key]) === $(id).value));
+  const year = $('fYear').value, month = $('fMonth').value;
+  const inTime = (x, y) => (!y || x.date.key.startsWith(y)) && (!month || x.date.key.endsWith('-' + month));
+  const view = scope.filter(x => inTime(x, year));
+  let previous = [];
+  if (year) {
+    // Compare only the months that this year has reached.
+    const reached = data.last.key.startsWith(year) ? data.last.key.slice(5) : '12';
+    previous = scope.filter(x => inTime(x, String(year - 1)) && x.date.key.slice(5) <= reached);
+  }
+  return { scope, view, previous, year };
+}
+
+// Monthly totals used by Compare, Why? and Fix it.
+function buildMonths(list) {
+  const months = {};
+  const groups = ['category', 'region'].map(label => ({ label, col: data.cols[label] || (label === 'region' && (data.cols.city || data.cols.state)) }))
+    .filter(g => g.col && g.col !== data.product);
+  const empty = () => ({ total: 0, products: new Map(), groups: {} });
+  const put = (map, k, v) => map.set(k, (map.get(k) || 0) + v);
+  for (const x of list) {
+    const m = months[x.date.key] ??= empty();
+    m.total += x.amount;
+    put(m.products, x.name, x.amount);
+    for (const g of groups) put(m.groups[g.label] ??= new Map(), valueOf(x, g.col), x.amount);
+  }
+  // Every month from first to last, so a month with no sales shows as zero.
+  const keys = Object.keys(months).sort(), all = [];
+  for (let k = keys[0]; k && k <= keys[keys.length - 1];) {
+    all.push(k);
+    months[k] ??= empty();
+    let [y, m] = k.split('-').map(Number);
+    m === 12 ? (y++, m = 1) : m++;
+    k = `${y}-${String(m).padStart(2, '0')}`;
+  }
+  // Leave out the latest month if the data stops before it is nearly over.
+  const [ly, lm] = data.last.key.split('-').map(Number);
+  const partial = data.last.day < new Date(ly, lm, 0).getDate() - 2;
+  const full = partial && all.length > 2 && all[all.length - 1] === data.last.key ? all.slice(0, -1) : all;
+  return { months, all, full, partial, groups, last: data.last.key };
+}
+
+function setupCompare() {
+  const { all, full } = result;
+  const year = $('fYear').value, month = $('fMonth').value;
+  const matches = k => (!year || k.startsWith(year)) && (!month || k.endsWith('-' + month));
+  const b = full.filter(matches).pop() || all.filter(matches).pop() || full[full.length - 1] || data.last.key;
+  const yearBefore = `${b.slice(0, 4) - 1}${b.slice(4)}`;
+  const a = month && all.includes(yearBefore) ? yearBefore : all[all.indexOf(b) - 1] || b;
+  const years = [...new Set(data.list.map(x => x.date.key.slice(0, 4)))].sort();
+  const names = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleString('en', { month: 'short' }));
+  for (const [id, key] of [['mA', a], ['mB', b]]) {
+    $(id + 'm').replaceChildren(...names.map((n, i) => new Option(n, String(i + 1).padStart(2, '0'))));
+    $(id + 'y').replaceChildren(...years.map(y => new Option(y, y)));
+    [$(id + 'y').value, $(id + 'm').value] = key.split('-');
+  }
+}
+
+function drawKpis(now, before, year) {
+  const list = [['Total sales', 'Sales'], ['Total profit', 'Profit'], ['Profit margin', 'Margin'], ['Orders', 'Orders'],
+    ['Average order', 'Average order'], ['Units sold', 'Units'], ['Sales rows', 'Rows']];
+  result.kpis = [];
+  $('kpis').replaceChildren(...list.filter(([, k]) => now[k] !== undefined && now[k] !== null).map(([label, k]) => {
+    const value = k === 'Margin' ? now[k].toFixed(1) + '%' : money(now[k]);
+    let change = '', up = true;
+    const was = before && before[k];
+    if (was !== undefined && was !== null && (k === 'Margin' || was > 0)) {
+      const diff = k === 'Margin' ? now[k] - was : (now[k] - was) / was * 100;
+      up = diff >= 0;
+      change = `${up ? '▲' : '▼'} ${Math.abs(diff).toFixed(1)}${k === 'Margin' ? ' points' : '%'} vs ${year - 1}`;
+    }
+    result.kpis.push([label, value, change]);
+    const box = element('div', { className: 'card' }, element('div', { className: 'muted', textContent: label }),
+      element('div', { className: 'big', textContent: value }));
+    if (change) box.append(element('div', { className: up ? 'up' : 'down', textContent: change }));
     return box;
   }));
+}
 
-  const panes = { years: [], moreProducts: [], places: [], customers: [] };
-  const chart = (pane, title, data, share) => {
-    if (!data.length) return;
-    const box = document.createElement('div');
-    bars(box, data, share);
-    panes[pane].push(card(title, box));
+function lineChart(points) {
+  const W = 320, H = 170, left = 8, right = 312, top = 22, bottom = 140;
+  const high = Math.max(...points.map(p => p[1]), 0), low = Math.min(...points.map(p => p[1]), 0);
+  const x = i => points.length === 1 ? W / 2 : left + i * (right - left) / (points.length - 1);
+  const y = v => bottom - (v - low) / (high - low || 1) * (bottom - top);
+  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img',
+    'aria-label': 'Line chart. ' + points.map(p => `${p[0]} ${money(p[1])}`).join(', ') });
+  const readout = element('div', { className: 'muted', textContent: 'Tap a point to see its value.' });
+  chart.append(svg('text', { x: left, y: 12, class: 'axis' }, `Highest: ${money(high)}`),
+    svg('line', { x1: left, x2: right, y1: y(0), y2: y(0), class: 'base' }),
+    svg('polyline', { class: 'trend', points: points.map((p, i) => `${x(i)},${y(p[1])}`).join(' ') }));
+  points.forEach((p, i) => {
+    const dot = svg('circle', { cx: x(i), cy: y(p[1]), r: points.length > 24 ? 2 : 3.5, class: 'dot' });
+    const hit = svg('circle', { cx: x(i), cy: y(p[1]), r: 9, fill: 'transparent' });
+    hit.addEventListener('click', () => { readout.textContent = `${p[0]}: ${money(p[1])}`; });
+    chart.append(dot, hit);
+  });
+  const marks = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+  for (const i of marks) {
+    const anchor = points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle';
+    chart.append(svg('text', { x: x(i), y: H - 10, class: 'axis', 'text-anchor': anchor }, points[i][0]));
+  }
+  return [chart, readout];
+}
+
+const SHADES = ['#c4a5ff', '#f0abfc', '#93c5fd', '#fcd34d', '#86efac', '#fca5a5', '#67e8f9', '#e9e0ff'];
+
+function donutChart(points, total) {
+  const chart = svg('svg', { viewBox: '0 0 120 120', class: 'donut', 'aria-hidden': 'true' });
+  const legend = element('div');
+  let start = 0;
+  points.forEach(([label, value], i) => {
+    const share = value / total * 100, color = SHADES[i % SHADES.length];
+    chart.append(svg('circle', { cx: 60, cy: 60, r: 45, fill: 'none', stroke: color, 'stroke-width': 22,
+      pathLength: 100, 'stroke-dasharray': `${share} ${100 - share}`, 'stroke-dashoffset': -start, transform: 'rotate(-90 60 60)' }));
+    start += share;
+    const swatch = element('i');
+    swatch.style.background = color;
+    legend.append(element('div', { className: 'key' }, swatch, element('span', { textContent: label }),
+      element('b', { textContent: `${money(value)} (${share.toFixed(0)}%)` })));
+  });
+  return [chart, legend];
+}
+
+// Draws every chart for the rows that pass the filters.
+function drawCharts(list) {
+  const { cols, product } = data;
+  const sales = x => x.amount;
+  const panes = { trend: [], years: [], topProducts: [], moreProducts: [], places: [], customers: [] };
+  result.charts = [];
+  const chart = (pane, title, points, type = 'bar') => {
+    if (!points.length) return;
+    const total = points.reduce((s, p) => s + p[1], 0);
+    // A donut only works for a few parts that are all positive.
+    if (type === 'donut' && !(points.length <= SHADES.length && total > 0 && points.every(p => p[1] >= 0))) type = 'bar';
+    let body;
+    if (type === 'line') body = lineChart(points);
+    else if (type === 'donut') body = donutChart(points, total);
+    else { const box = element('div'); bars(box, points); body = [box]; }
+    panes[pane].push(card(title, ...body));
+    result.charts.push({ title, type, data: points });
   };
-  const years = new Map();
-  for (const x of list) years.set(x.date.key.slice(0, 4), (years.get(x.date.key.slice(0, 4)) || 0) + x.amount);
-  if (years.size > 1) chart('years', 'Sales by year', [...years].sort());
+
+  const byMonth = new Map();
+  for (const x of list) byMonth.set(x.date.key, (byMonth.get(x.date.key) || 0) + x.amount);
+  const year = $('fYear').value, month = $('fMonth').value;
+  // Show empty months as zero, up to where the data ends.
+  const keys = result.all.filter(k => (!year || k.startsWith(year)) && (!month || k.endsWith('-' + month)));
+  if (list.length) chart('trend', 'Monthly sales trend', keys.map(k => [monthName(k), byMonth.get(k) || 0]), 'line');
+  const years = [...groupBy(list, x => x.date.key.slice(0, 4))].map(([k, g]) => [k, g.reduce((s, x) => s + x.amount, 0)]).sort();
+  if (years.length > 1) chart('years', 'Sales by year', years);
 
   const byProduct = sumBy(list, product, sales);
+  chart('topProducts', 'Top products', byProduct.slice(0, 5));
   if (byProduct.length > 5) chart('moreProducts', 'Lowest selling products', byProduct.slice(-5).reverse());
-  if (profitCol) {
-    chart('moreProducts', 'Products losing money', sumBy(list, product, num(profitCol)).filter(d => d[1] < 0).reverse().slice(0, 5));
-  }
-  const used = new Set([product]);
-  for (const [pane, title, words, share] of [
-    ['moreProducts', 'Sales by category', ['category', 'kategori'], true],
-    ['moreProducts', 'Sales by sub-category', ['sub-category', 'subcategory', 'sub category']],
-    ['customers', 'Sales by segment', ['segment'], true],
-    ['places', 'Sales by region', ['region', 'bölge'], true],
-    ['places', 'Top states', ['state/province', 'state', 'province']],
-    ['places', 'Top cities', ['city', 'şehir']],
-    ['customers', 'Top customers', ['customer name', 'customer', 'müşteri']]
+  if (cols.profit) chart('moreProducts', 'Products losing money',
+    sumBy(list, product, x => number(x, cols.profit)).filter(d => d[1] < 0).reverse().slice(0, 5));
+
+  for (const [pane, title, key, type, limit] of [
+    ['moreProducts', 'Sales by category', 'category', 'donut', 8],
+    ['moreProducts', 'Sales by sub-category', 'sub', 'bar', 10],
+    ['customers', 'Sales by segment', 'segment', 'donut', 8],
+    ['places', 'Sales by region', 'region', 'bar', 10],
+    ['places', 'Top states', 'state', 'bar', 10],
+    ['places', 'Top cities', 'city', 'bar', 10],
+    ['customers', 'Top customers', 'customer', 'bar', 10]
   ]) {
-    const c = col(words);
-    if (!c || used.has(c)) continue;
-    used.add(c);
-    const data = sumBy(list, c, sales);
-    chart(pane, title, data.slice(0, share ? 8 : 10), share && total > 0 && data.every(d => d[1] >= 0) ? total : 0);
+    if (cols[key] && cols[key] !== product) chart(pane, title, sumBy(list, cols[key], sales).slice(0, limit), type);
   }
   for (const [id, cards] of Object.entries(panes)) $(id).replaceChildren(...cards);
   // A tab with nothing to show is hidden.
-  $('tab-places').hidden = !panes.places.length;
-  $('tab-customers').hidden = !panes.customers.length;
-  showTab('overview');
+  $('tab-places').hidden = !(cols.state || cols.city || cols.region);
+  $('tab-customers').hidden = !(cols.customer || cols.segment);
 }
 
-function drawMonths() {
-  const { all, months } = result;
-  const shown = showAll ? all : all.slice(-12);
-  bars($('months'), shown.map(k => [monthName(k), months[k].total]));
-  $('allMonths').hidden = all.length <= 12;
-  $('allMonths').textContent = showAll ? 'Show last 12 months' : `Show all ${all.length} months`;
+const DIMENSIONS = [['category', 'Category'], ['sub', 'Sub-category'], ['region', 'Region'], ['segment', 'Segment'],
+  ['state', 'State'], ['product', 'Product'], ['customer', 'Customer']];
+
+function setupTable() {
+  const options = DIMENSIONS.filter(([k]) => k === 'product' || data.cols[k]).map(([k, label]) => new Option(label, k));
+  $('tableBy').replaceChildren(...options);
+  tableSort = { key: 'Sales', down: true };
+  tableAll = false;
+}
+
+function drawTable() {
+  const by = $('tableBy').value, label = $('tableBy').selectedOptions[0].text;
+  const list = result.view;
+  const groups = [...groupBy(list, x => by === 'product' ? x.name : valueOf(x, data.cols[by]))]
+    .map(([name, g]) => ({ name, ...totalsOf(g) }));
+  const keys = ['Sales', 'Profit', 'Margin', 'Orders', 'Units'].filter(k => groups.some(g => g[k] !== undefined));
+  const { key, down } = tableSort;
+  groups.sort((a, b) => (key === 'name' ? a.name.localeCompare(b.name) : (a[key] ?? -Infinity) - (b[key] ?? -Infinity)) * (down ? -1 : 1));
+  const cell = (g, k) => g[k] === undefined || g[k] === null ? '-' : k === 'Margin' ? g[k].toFixed(1) + '%' : money(g[k]);
+  const head = element('tr', {}, ...['name', ...keys].map(k => {
+    const button = element('button', { textContent: (k === 'name' ? label : k) + (k === key ? (down ? ' ▼' : ' ▲') : '') });
+    button.addEventListener('click', () => {
+      tableSort = { key: k, down: k === tableSort.key ? !tableSort.down : k !== 'name' };
+      drawTable();
+    });
+    return element('th', { ariaSort: k === key ? (down ? 'descending' : 'ascending') : 'none' }, button);
+  }));
+  const shown = tableAll ? groups : groups.slice(0, 25);
+  const body = shown.map(g => element('tr', {}, element('td', { textContent: g.name }),
+    ...keys.map(k => element('td', { textContent: cell(g, k) }))));
+  const total = totalsOf(list);
+  const foot = element('tr', {}, element('td', { textContent: 'Total' }), ...keys.map(k => element('td', { textContent: cell(total, k) })));
+  $('summaryTable').replaceChildren(element('thead', {}, head), element('tbody', {}, ...body), element('tfoot', {}, foot));
+  $('allRows').hidden = groups.length <= 25;
+  $('allRows').textContent = tableAll ? 'Show top 25 rows' : `Show all ${money(groups.length)} rows`;
+  result.table = { label, keys, count: groups.length, rows: groups.map(g => [g.name, ...keys.map(k => cell(g, k))]),
+    total: ['Total', ...keys.map(k => cell(total, k))] };
+}
+
+// Redraws the dashboard after a file is read or a filter changes.
+function render() {
+  const { scope, view, previous, year } = filtered();
+  result = { ...buildMonths(scope), view };
+  drawKpis(totalsOf(view), previous.length && view.length ? totalsOf(previous) : null, year);
+  drawCharts(view);
+  drawTable();
+  setupCompare();
+  result.filters = filterText();
+  $('filterNote').textContent = result.filters ? `: ${result.filters}` : '';
+  $('empty').hidden = !!view.length;
+  $('answer').hidden = true;
 }
 
 function load(data, type) {
@@ -231,71 +459,39 @@ function load(data, type) {
 function analyse() {
   const [cd, cp, ca] = [$('cDate').value, $('cProduct').value, $('cAmount').value];
   if (!cd || !cp || !ca) { $('msg').textContent = 'Please choose all three columns.'; return; }
-  const months = {}, heads = Object.keys(rows[0]);
-  const groups = [['category', ['category', 'kategori']], ['region', ['region', 'bölge', 'city', 'state']]]
-    .map(([label, words]) => ({ label, col: findColumn(heads, words) }))
-    .filter(g => g.col && g.col !== cp);
-  let total = 0, count = 0, last = null;
+  const heads = Object.keys(rows[0]);
   const list = [];
+  let last = null;
   for (const r of rows) {
     const date = toDate(r[cd], $('order').value), amount = toNumber(r[ca]);
     if (!date || !Number.isFinite(amount)) continue;
-    const name = String(r[cp]).trim() || '(no name)';
-    total += amount; count++;
-    list.push({ r, date, amount });
-    months[date.key] ??= { total: 0, products: new Map(), groups: {} };
-    for (const g of groups) {
-      const map = months[date.key].groups[g.label] ??= new Map(), v = String(r[g.col]).trim() || '(blank)';
-      map.set(v, (map.get(v) || 0) + amount);
-    }
-    months[date.key].total += amount;
-    months[date.key].products.set(name, (months[date.key].products.get(name) || 0) + amount);
+    list.push({ r, date, amount, name: String(r[cp]).trim() || '(no name)' });
     if (!last || date.key > last.key || (date.key === last.key && date.day > last.day)) last = date;
   }
-  $('out').hidden = !count;
-  if (!count) { $('msg').textContent = 'No usable rows. Check the columns and date style.'; return; }
-  const skipped = rows.length - count;
-  $('msg').textContent = `${count} rows used.` + (skipped ? ` ${skipped} skipped (bad date or amount).` : '');
+  $('out').hidden = !list.length;
+  if (!list.length) { $('msg').textContent = 'No usable rows. Check the columns and date style.'; return; }
+  const skipped = rows.length - list.length;
+  $('msg').textContent = `${list.length} rows used.` + (skipped ? ` ${skipped} skipped (bad date or amount).` : '');
 
-  // Every month from first to last, so a month with no sales shows as zero.
-  const keys = Object.keys(months).sort(), all = [];
-  for (let k = keys[0]; k <= keys[keys.length - 1];) {
-    all.push(k);
-    months[k] ??= { total: 0, products: new Map(), groups: {} };
-    let [y, m] = k.split('-').map(Number);
-    m === 12 ? (y++, m = 1) : m++;
-    k = `${y}-${String(m).padStart(2, '0')}`;
+  const cols = {};
+  for (const [key, words] of Object.entries(COLUMNS)) {
+    const col = findColumn(heads, words);
+    if (col && col !== cd && col !== ca) cols[key] = col;
   }
-  // Leave out the latest month if the data stops before it is nearly over.
-  const [ly, lm] = last.key.split('-').map(Number);
-  const partial = last.day < new Date(ly, lm, 0).getDate() - 2;
-  const full = partial && all.length > 2 ? all.slice(0, -1) : all;
-
-  const totals = new Map();
-  for (const k of all) for (const [n, v] of months[k].products) totals.set(n, (totals.get(n) || 0) + v);
-
-  result = { months, all, full, partial, totals, groups, last: last.key };
-  dashboard(list, total, cp);
-  showAll = false;
-  drawMonths();
-  const years = [...new Set(all.map(k => k.slice(0, 4)))];
-  const names = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleString('en', { month: 'short' }));
-  for (const [id, key] of [['mA', full[full.length - 2] || full[0]], ['mB', full[full.length - 1]]]) {
-    $(id + 'm').replaceChildren(...names.map((n, i) => new Option(n, String(i + 1).padStart(2, '0'))));
-    $(id + 'y').replaceChildren(...years.map(y => new Option(y, y)));
-    [$(id + 'y').value, $(id + 'm').value] = key.split('-');
-  }
-  bars($('top'), [...totals].sort((a, b) => b[1] - a[1]).slice(0, 5));
-  $('answer').hidden = true;
+  data = { list, cols, product: cp, last };
+  setupFilters();
+  setupTable();
+  render();
+  showTab('overview');
 }
 
-function bars(box, data, share) {
+function bars(box, data) {
   const max = Math.max(...data.map(d => Math.abs(d[1])), 1);
   box.replaceChildren(...data.map(([label, value]) => {
     const row = document.createElement('div'); row.className = 'bar';
     const a = document.createElement('span'), t = document.createElement('span'),
           i = document.createElement('i'), b = document.createElement('b');
-    a.textContent = label; b.textContent = money(value) + (share ? ` (${(value / share * 100).toFixed(0)}%)` : '');
+    a.textContent = label; b.textContent = money(value);
     i.style.width = Math.abs(value) / max * 100 + '%';
     t.append(i); row.append(a, t, b);
     return row;
@@ -391,7 +587,13 @@ for (const t of TABS) $('tab-' + t).addEventListener('click', () => {
   if ($('tabs').getBoundingClientRect().top <= 0) $('out').scrollIntoView();
 });
 $('colBtn').addEventListener('click', () => showColumns($('map').hidden));
-$('allMonths').addEventListener('click', () => { showAll = !showAll; drawMonths(); });
+for (const id of ['fYear', 'fMonth', ...FILTERS.map(f => f[0])]) $(id).addEventListener('change', render);
+$('clear').addEventListener('click', () => {
+  for (const id of ['fYear', 'fMonth', ...FILTERS.map(f => f[0])]) $(id).value = '';
+  render();
+});
+$('tableBy').addEventListener('change', () => { tableAll = false; drawTable(); });
+$('allRows').addEventListener('click', () => { tableAll = !tableAll; drawTable(); });
 for (const id of ['mAm', 'mAy', 'mBm', 'mBy']) $(id).addEventListener('change', () => { $('answer').hidden = true; });
 $('sumBtn').addEventListener('click', () => {
   const open = $('summary').hidden;

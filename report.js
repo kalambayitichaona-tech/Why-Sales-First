@@ -31,26 +31,18 @@ function collect() {
   answer.hidden = wasHidden;
   scrollTo(0, scroll);
 
-  const charts = [...document.querySelectorAll('#out [role="tabpanel"] .card')]
-    .filter(c => c.querySelector('.bar'))
-    .map(c => ({
-      title: c.querySelector('h2').textContent,
-      data: [...c.querySelectorAll('.bar')].map(r => ({
-        label: r.children[0].textContent, text: r.children[2].textContent,
-        value: toNumber(r.children[2].textContent.replace(/\s*\(.*%\)$/, ''))
-      }))
-    }));
-  // The screen may show only the last 12 months; a report has all of them.
-  const monthly = charts.find(c => c.title === 'Monthly sales');
-  if (monthly) monthly.data = result.all.map(k => ({ label: monthName(k), value: result.months[k].total, text: money(result.months[k].total) }));
-
-  const kpis = [...$('kpis').children].map(c => [c.children[0].textContent, c.children[1].textContent]);
-  return { kpis, charts, notes, date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) };
+  const charts = result.charts.map(c => ({
+    title: c.title, type: c.type,
+    data: c.data.map(([label, value]) => ({ label, value, text: money(value) }))
+  }));
+  return { kpis: result.kpis, charts, notes: notes.filter(n => n.title !== 'Not enough data'), table: result.table,
+    filters: result.filters || 'All data',
+    date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) };
 }
 
 // The built-in PDF font only has Western European letters.
 function plain(s) {
-  return String(s).replace(/→/g, 'to').replace(/ı/g, 'i').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, ch =>
+  return String(s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/→/g, 'to').replace(/ı/g, 'i').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, ch =>
     ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '?'));
 }
 
@@ -69,14 +61,18 @@ function makePdf(report) {
   doc.setFillColor(76, 29, 149); doc.rect(0, 0, 210, 32, 'F');
   y = 15; text('Why Sales First', LEFT, 20, true, [255, 255, 255]);
   y = 24; text(plain(`Sales report, ${report.date}`), LEFT, 11, false, [233, 224, 255]);
-  y = 44;
-  report.kpis.forEach(([label, value], i) => {
+  y = 40; text(plain(`Filters: ${report.filters}`), LEFT, 10, false, [90, 80, 110]);
+  y = 49;
+  report.kpis.forEach(([label, value, change], i) => {
     const x = LEFT + (i % 3) * 60;
-    if (i && i % 3 === 0) y += 18;
+    if (i && i % 3 === 0) y += 22;
     text(plain(label), x, 9, false, [90, 80, 110]);
-    y += 7; text(plain(value), x, 14, true); y -= 7;
+    y += 7; text(plain(value), x, 14, true);
+    // The PDF font has no arrow symbols.
+    if (change) { y += 5; text(plain(change.replace('▲', 'Up').replace('▼', 'Down')), x, 8, false, [90, 80, 110]); y -= 5; }
+    y -= 7;
   });
-  y += 16;
+  y += 20;
 
   for (const note of report.notes) {
     heading(note.title);
@@ -99,6 +95,24 @@ function makePdf(report) {
   for (const chart of report.charts) {
     heading(chart.title);
     const max = Math.max(...chart.data.map(d => Math.abs(d.value)), 1);
+    if (chart.type === 'line') {
+      room(55);
+      const low = Math.min(...chart.data.map(d => d.value), 0), high = Math.max(...chart.data.map(d => d.value), 0);
+      const n = chart.data.length, px = i => n === 1 ? 105 : LEFT + i * WIDTH / (n - 1);
+      const py = v => y + 44 - (v - low) / (high - low || 1) * 40;
+      text(plain(`Highest: ${money(high)}`), LEFT, 8, false, [90, 80, 110]);
+      doc.setDrawColor(180, 170, 200); doc.setLineWidth(0.2); doc.line(LEFT, py(0), LEFT + WIDTH, py(0));
+      doc.setDrawColor(109, 40, 217); doc.setLineWidth(0.7);
+      chart.data.forEach((d, i) => {
+        if (i) doc.line(px(i - 1), py(chart.data[i - 1].value), px(i), py(d.value));
+        doc.setFillColor(109, 40, 217); doc.circle(px(i), py(d.value), 0.7, 'F');
+      });
+      y += 50;
+      text(plain(chart.data[0].label), LEFT, 8);
+      if (n > 1) text(plain(chart.data[n - 1].label), LEFT + WIDTH, 8, false, undefined, { align: 'right' });
+      y += 3;
+      continue;
+    }
     for (const d of chart.data) {
       room(7);
       let label = plain(d.label);
@@ -113,6 +127,26 @@ function makePdf(report) {
       text(plain(d.text), LEFT + WIDTH, 9, true, undefined, { align: 'right' });
       y += 6;
     }
+  }
+  const table = report.table, limit = 30;
+  if (table && table.rows.length) {
+    // Keep a short table on one page with its headings.
+    room(20 + 6 * (Math.min(table.rows.length, limit) + 2));
+    heading(`Summary by ${table.label}` + (table.count > limit ? ` (first ${limit} of ${table.count} rows)` : ''));
+    const step = 122 / table.keys.length;
+    [[table.label, ...table.keys], ...table.rows.slice(0, limit), table.total].forEach((row, r) => {
+      room(7);
+      const bold = r === 0 || row === table.total;
+      let name = plain(row[0]);
+      doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(8);
+      if (doc.getTextWidth(name) > 52) {
+        while (doc.getTextWidth(name + '...') > 52) name = name.slice(0, -1);
+        name += '...';
+      }
+      text(name, LEFT, 8, bold);
+      row.slice(1).forEach((v, i) => text(plain(v), LEFT + 58 + step * (i + 1), 8, bold, undefined, { align: 'right' }));
+      y += 6;
+    });
   }
   doc.save(FILE_NAME + '.pdf');
 }
@@ -131,12 +165,14 @@ async function makePptx(report) {
   const cover = slide();
   cover.addText('Why Sales First', { x: 0.6, y: 1.7, w: 8.8, h: 1, fontSize: 44, bold: true, color: 'FFFFFF' });
   cover.addText(`Sales report, ${report.date}`, { x: 0.6, y: 2.8, w: 8.8, h: 0.5, fontSize: 18, color: LIGHT });
+  cover.addText(`Filters: ${report.filters}`, { x: 0.6, y: 3.4, w: 8.8, h: 0.5, fontSize: 14, color: LIGHT });
 
   const figures = slide('Key figures');
-  report.kpis.forEach(([label, value], i) => {
+  report.kpis.forEach(([label, value, change], i) => {
     figures.addText([
       { text: label, options: { fontSize: 13, color: LIGHT, breakLine: true } },
-      { text: value, options: { fontSize: 22, bold: true, color: 'FFFFFF' } }
+      { text: value, options: { fontSize: 22, bold: true, color: 'FFFFFF', breakLine: !!change } },
+      ...(change ? [{ text: change, options: { fontSize: 10, color: LIGHT } }] : [])
     ], { x: 0.4 + (i % 3) * 3.1, y: 1.1 + Math.floor(i / 3) * 1.4, w: 2.9, h: 1.2, fill: { color: '3D1A78' }, align: 'center' });
   });
 
@@ -149,20 +185,36 @@ async function makePptx(report) {
 
   // Native charts, so they can be edited in PowerPoint.
   for (const chart of report.charts) {
-    const byTime = chart.title === 'Monthly sales' || chart.title === 'Sales by year';
+    const labels = d => d.label.length > 40 ? d.label.slice(0, 37) + '...' : d.label;
+    if (chart.type === 'donut') {
+      slide(chart.title).addChart(pptx.ChartType.doughnut, [{ name: chart.title, labels: chart.data.map(labels), values: chart.data.map(d => d.value) }], {
+        x: 1, y: 1, w: 8, h: 4.4, holeSize: 55, chartColors: [BAR, 'F0ABFC', '93C5FD', 'FCD34D', '86EFAC', 'FCA5A5', '67E8F9', 'E9E0FF'],
+        showLegend: true, legendPos: 'r', legendColor: 'FFFFFF', legendFontSize: 14, showPercent: true, showValue: false,
+        dataLabelColor: BG, dataLabelFontSize: 12
+      });
+      continue;
+    }
+    const line = chart.type === 'line', byTime = line || chart.title === 'Sales by year';
     const data = byTime ? chart.data : [...chart.data].reverse(); // horizontal bars draw bottom up
-    slide(chart.title).addChart(pptx.ChartType.bar, [{
-      name: chart.title,
-      labels: data.map(d => d.label.length > 40 ? d.label.slice(0, 37) + '...' : d.label),
-      values: data.map(d => d.value)
+    slide(chart.title).addChart(line ? pptx.ChartType.line : pptx.ChartType.bar, [{
+      name: chart.title, labels: data.map(labels), values: data.map(d => d.value)
     }], {
       x: 0.3, y: 1, w: 9.4, h: 4.4, barDir: byTime ? 'col' : 'bar', chartColors: [BAR],
-      // Bars must start at zero, or small differences look large.
+      // Start at zero, or small differences look large.
       ...(data.every(d => d.value >= 0) ? { valAxisMinVal: 0 } : data.every(d => d.value <= 0) ? { valAxisMaxVal: 0 } : {}),
       catAxisLabelColor: 'FFFFFF', catAxisLabelFontSize: byTime && data.length > 12 ? 8 : 11,
       valAxisLabelColor: LIGHT, valAxisLabelFontSize: 10, valAxisLabelFormatCode: '#,##0',
       catAxisLabelPos: 'low', valGridLine: { color: '6B46B8', size: 0.5 }, showLegend: false
     });
+  }
+  const table = report.table, limit = 12;
+  if (table && table.rows.length) {
+    const s = slide(`Summary by ${table.label}` + (table.count > limit ? ` (first ${limit} of ${table.count})` : ''));
+    const rows = [[table.label, ...table.keys], ...table.rows.slice(0, limit), table.total].map((row, r, all) =>
+      row.map((v, i) => ({ text: i === 0 && v.length > 40 ? v.slice(0, 37) + '...' : v,
+        options: { bold: r === 0 || r === all.length - 1, align: i ? 'right' : 'left' } })));
+    s.addTable(rows, { x: 0.3, y: 0.95, w: 9.4, colW: [3.4, ...table.keys.map(() => 6 / table.keys.length)],
+      fontSize: 10, color: 'FFFFFF', fill: { color: '3D1A78' }, border: { type: 'solid', color: '6B46B8', pt: 0.5 }, rowH: 0.3 });
   }
   await pptx.writeFile({ fileName: FILE_NAME + '.pptx' });
 }

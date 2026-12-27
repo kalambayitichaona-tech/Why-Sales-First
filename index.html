@@ -33,6 +33,18 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
 #tabs button{flex:1;min-width:0;min-height:44px;margin:0;padding:0 2px;border:0;background:transparent;color:#e9e0ff;font-size:14px}
 #tabs button[aria-selected="true"]{background:#c4a5ff;color:#2a0f57}
 #tabs button[hidden]{display:none}
+#tabs button{font-size:12px}
+summary{cursor:pointer;font-weight:700;min-height:28px}
+.up{color:#86efac;font-size:13px}.down{color:#fca5a5;font-size:13px}
+svg .axis{fill:#d6c9f5;font-size:10px}svg .base{stroke:#8b6bd1}svg .trend{fill:none;stroke:#c4a5ff;stroke-width:2.5;stroke-linejoin:round}svg .dot{fill:#fff}
+.donut{display:block;width:180px;max-width:100%;margin:0 auto 8px}
+.key{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;margin-top:8px;font-size:14px}.key i{width:12px;height:12px;border-radius:3px}
+.scroll{overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;overflow-wrap:normal}
+th,td{padding:8px 6px;border-bottom:1px solid #6b46b8;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:110px}
+th button{min-height:44px;margin:0;padding:0;border:0;background:none;color:#e9e0ff;font-size:13px;text-align:inherit;width:auto}
+tfoot td{font-weight:700}
 </style>
 </head>
 <body>
@@ -62,15 +74,25 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
 <div id="out" hidden>
   <div class="row"><button class="alt" id="pdfBtn">PDF report</button><button class="alt" id="pptxBtn">PowerPoint</button></div>
   <div id="reportMsg" class="muted" role="status"></div>
+  <details class="card" id="filters">
+    <summary>Filters<span id="filterNote"></span></summary>
+    <div class="row"><label>Year<select id="fYear"></select></label><label>Month<select id="fMonth"></select></label></div>
+    <label>Category<select id="fCategory"></select></label>
+    <label>Region<select id="fRegion"></select></label>
+    <label>Segment<select id="fSegment"></select></label>
+    <button class="alt" id="clear">Clear filters</button>
+  </details>
+  <div id="empty" class="card" hidden>No sales match these filters.</div>
   <div id="tabs" role="tablist" aria-label="Dashboard">
     <button role="tab" id="tab-overview" aria-controls="overview">Overview</button>
     <button role="tab" id="tab-products" aria-controls="products">Products</button>
     <button role="tab" id="tab-places" aria-controls="places">Places</button>
     <button role="tab" id="tab-customers" aria-controls="customers">Customers</button>
+    <button role="tab" id="tab-table" aria-controls="table">Table</button>
   </div>
   <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
   <div class="row" id="kpis"></div>
-  <div class="card"><h2>Monthly sales</h2><div id="months"></div><button class="alt" id="allMonths" hidden></button></div>
+  <div id="trend"></div>
   <div id="years"></div>
   <div class="card"><h2>Compare months</h2><div class="row"><label>First month<select id="mAm"></select></label><label>Year<select id="mAy"></select></label></div>
     <div class="row"><label>Second month<select id="mBm"></select></label><label>Year<select id="mBy"></select></label></div>
@@ -79,11 +101,17 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
   <div class="card" id="answer" role="status" hidden></div>
   </div>
   <div id="products" role="tabpanel" aria-labelledby="tab-products" hidden>
-  <div class="card"><h2>Top products</h2><div id="top"></div></div>
+  <div id="topProducts"></div>
   <div id="moreProducts"></div>
   </div>
   <div id="places" role="tabpanel" aria-labelledby="tab-places" hidden></div>
   <div id="customers" role="tabpanel" aria-labelledby="tab-customers" hidden></div>
+  <div id="table" role="tabpanel" aria-labelledby="tab-table" hidden>
+    <div class="card"><h2>Summary table</h2><label>Group by<select id="tableBy"></select></label>
+      <div class="muted">Tap a heading to sort. Swipe sideways to see more.</div>
+      <div class="scroll"><table id="summaryTable"></table></div>
+      <button class="alt" id="allRows" hidden></button></div>
+  </div>
 </div>
 </main>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
