@@ -1,5 +1,5 @@
 // Network first, so updates show at once; the saved copy is used when offline.
-const CACHE = 'why-sales-v3';
+const CACHE = 'why-sales-v4';
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 const REPORT_URLS = [
   'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js',

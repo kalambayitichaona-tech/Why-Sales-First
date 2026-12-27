@@ -183,13 +183,22 @@ function setupFilters() {
   const options = values => [new Option('All', ''), ...values.map(([v, label]) => new Option(label ?? v, v))];
   const years = [...new Set(data.list.map(x => x.date.key.slice(0, 4)))].sort();
   $('fYear').replaceChildren(...options(years.map(y => [y])));
-  $('fMonth').replaceChildren(...options(Array.from({ length: 12 }, (_, i) =>
-    [String(i + 1).padStart(2, '0'), new Date(2000, i, 1).toLocaleString('en', { month: 'long' })])));
+  $('fMonth').replaceChildren();
+  setupMonths();
   for (const [id, key] of FILTERS) {
     const col = data.cols[key];
     $(id).parentElement.hidden = !col;
     $(id).replaceChildren(...options(col ? [...new Set(data.list.map(x => valueOf(x, col)))].sort().map(v => [v]) : []));
   }
+}
+
+// Offers only months that have sales in the chosen year.
+function setupMonths() {
+  const year = $('fYear').value, chosen = $('fMonth').value;
+  const months = [...new Set(data.list.filter(x => !year || x.date.key.startsWith(year)).map(x => x.date.key.slice(5)))].sort();
+  $('fMonth').replaceChildren(new Option('All', ''), ...months.map(m =>
+    new Option(new Date(2000, m - 1, 1).toLocaleString('en', { month: 'long' }), m)));
+  $('fMonth').value = months.includes(chosen) ? chosen : '';
 }
 
 function filterText() {
@@ -587,9 +596,11 @@ for (const t of TABS) $('tab-' + t).addEventListener('click', () => {
   if ($('tabs').getBoundingClientRect().top <= 0) $('out').scrollIntoView();
 });
 $('colBtn').addEventListener('click', () => showColumns($('map').hidden));
-for (const id of ['fYear', 'fMonth', ...FILTERS.map(f => f[0])]) $(id).addEventListener('change', render);
+$('fYear').addEventListener('change', () => { setupMonths(); render(); });
+for (const id of ['fMonth', ...FILTERS.map(f => f[0])]) $(id).addEventListener('change', render);
 $('clear').addEventListener('click', () => {
   for (const id of ['fYear', 'fMonth', ...FILTERS.map(f => f[0])]) $(id).value = '';
+  setupMonths();
   render();
 });
 $('tableBy').addEventListener('change', () => { tableAll = false; drawTable(); });
