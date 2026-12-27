@@ -60,6 +60,8 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
 </div>
 
 <div id="out" hidden>
+  <div class="row"><button class="alt" id="pdfBtn">PDF report</button><button class="alt" id="pptxBtn">PowerPoint</button></div>
+  <div id="reportMsg" class="muted" role="status"></div>
   <div id="tabs" role="tablist" aria-label="Dashboard">
     <button role="tab" id="tab-overview" aria-controls="overview">Overview</button>
     <button role="tab" id="tab-products" aria-controls="products">Products</button>
@@ -86,6 +88,7 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
 </main>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="app.js"></script>
+<script src="report.js"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>
