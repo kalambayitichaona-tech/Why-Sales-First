@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let rows = [], result = null;
+let rows = [], result = null, showAll = false;
 
 const money = n => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const monthName = k => new Date(k + '-01T12:00:00').toLocaleString('en', { month: 'short', year: 'numeric' });
@@ -42,6 +42,54 @@ function toDate(v, order) {
   return { key: `${y}-${String(m).padStart(2, '0')}`, day: d };
 }
 
+// First heading containing one of the words; ID and code columns only if nothing else fits.
+function guess(heads, words) {
+  const isCode = h => /(\bid\b|_id\b|code|number)/i.test(h);
+  for (const list of [heads.filter(h => !isCode(h)), heads]) {
+    for (const w of words) {
+      const hit = list.find(h => h.toLowerCase().includes(w));
+      if (hit) return hit;
+    }
+  }
+  return '';
+}
+
+function summarise() {
+  const heads = Object.keys(rows[0]);
+  const title = document.createElement('h2');
+  title.textContent = `${heads.length} headings, ${money(rows.length)} rows`;
+  const items = heads.map(h => {
+    const values = rows.map(r => r[h]).filter(v => String(v).trim() !== '');
+    const isDate = values.length && values.every(v => v instanceof Date || toDate(v, $('order').value));
+    const isNumber = values.length && values.every(v => typeof v === 'number' || /^-?[€$£]?\s?-?[\d.,]+%?$/.test(String(v).trim()));
+    let text;
+    if (!values.length) text = 'Empty';
+    else if (isDate) {
+      const days = values.map(v => { const d = toDate(v, $('order').value); return `${d.key}-${String(d.day).padStart(2, '0')}`; }).sort();
+      text = `Dates from ${days[0]} to ${days[days.length - 1]}`;
+    } else if (isNumber) {
+      let low = Infinity, high = -Infinity;
+      for (const v of values) { const n = toNumber(v); low = Math.min(low, n); high = Math.max(high, n); }
+      text = `Numbers from ${money(low)} to ${money(high)}`;
+    } else text = `Text, ${money(new Set(values.map(String)).size)} different values, e.g. ${String(values[0]).slice(0, 40)}`;
+    const blank = rows.length - values.length;
+    const box = document.createElement('div'), b = document.createElement('b'), d = document.createElement('div');
+    box.className = 'col'; d.className = 'muted';
+    b.textContent = h; d.textContent = text + (blank && values.length ? `. ${money(blank)} blank` : '');
+    box.append(b, d);
+    return box;
+  });
+  $('summary').replaceChildren(title, ...items);
+}
+
+function drawMonths() {
+  const { all, months } = result;
+  const shown = showAll ? all : all.slice(-12);
+  bars($('months'), shown.map(k => [monthName(k), months[k].total]));
+  $('allMonths').hidden = all.length <= 12;
+  $('allMonths').textContent = showAll ? 'Show last 12 months' : `Show all ${all.length} months`;
+}
+
 function load(data, type) {
   try {
     const book = XLSX.read(data, { type, raw: true, cellDates: true });
@@ -51,20 +99,16 @@ function load(data, type) {
   }
   $('out').hidden = true;
   $('map').hidden = !rows.length;
+  $('sumBtn').hidden = !rows.length;
+  $('summary').hidden = true;
+  $('sumBtn').setAttribute('aria-expanded', 'false');
   if (!rows.length) { $('msg').textContent = 'Could not read any rows from that file.'; return; }
   $('msg').textContent = `${rows.length} rows loaded.`;
   const heads = Object.keys(rows[0]);
-  const guess = words => {
-    for (const w of words) {
-      const hit = heads.find(h => h.toLowerCase().includes(w));
-      if (hit) return hit;
-    }
-    return '';
-  };
   const picks = {
-    cDate: guess(['date', 'tarih']),
-    cProduct: guess(['product', 'item', 'description', 'ürün', 'urun']),
-    cAmount: guess(['total', 'amount', 'revenue', 'tutar', 'sales', 'price'])
+    cDate: guess(heads, ['order date', 'order_date', 'date', 'tarih']),
+    cProduct: guess(heads, ['product name', 'item name', 'item_name', 'product', 'item', 'description', 'ürün', 'urun']),
+    cAmount: guess(heads, ['total', 'amount', 'revenue', 'tutar', 'sales', 'price'])
   };
   for (const [id, pick] of Object.entries(picks)) {
     $(id).replaceChildren(new Option('Choose a column', ''), ...heads.map(h => new Option(h, h)));
@@ -75,17 +119,23 @@ function load(data, type) {
 function analyse() {
   const [cd, cp, ca] = [$('cDate').value, $('cProduct').value, $('cAmount').value];
   if (!cd || !cp || !ca) { $('msg').textContent = 'Please choose all three columns.'; return; }
-  const months = {}, products = {};
+  const months = {}, heads = Object.keys(rows[0]);
+  const groups = [['category', ['category', 'kategori']], ['region', ['region', 'bölge', 'city', 'state']]]
+    .map(([label, words]) => ({ label, col: heads.find(h => words.some(w => h.toLowerCase() === w)) || guess(heads, words) }))
+    .filter(g => g.col && g.col !== cp);
   let total = 0, count = 0, last = null;
   for (const r of rows) {
     const date = toDate(r[cd], $('order').value), amount = toNumber(r[ca]);
     if (!date || !Number.isFinite(amount)) continue;
     const name = String(r[cp]).trim() || '(no name)';
     total += amount; count++;
-    months[date.key] ??= { total: 0, products: new Map() };
+    months[date.key] ??= { total: 0, products: new Map(), groups: {} };
+    for (const g of groups) {
+      const map = months[date.key].groups[g.label] ??= new Map(), v = String(r[g.col]).trim() || '(blank)';
+      map.set(v, (map.get(v) || 0) + amount);
+    }
     months[date.key].total += amount;
     months[date.key].products.set(name, (months[date.key].products.get(name) || 0) + amount);
-    products[name] = true;
     if (!last || date.key > last.key || (date.key === last.key && date.day > last.day)) last = date;
   }
   $('out').hidden = !count;
@@ -97,7 +147,7 @@ function analyse() {
   const keys = Object.keys(months).sort(), all = [];
   for (let k = keys[0]; k <= keys[keys.length - 1];) {
     all.push(k);
-    months[k] ??= { total: 0, products: new Map() };
+    months[k] ??= { total: 0, products: new Map(), groups: {} };
     let [y, m] = k.split('-').map(Number);
     m === 12 ? (y++, m = 1) : m++;
     k = `${y}-${String(m).padStart(2, '0')}`;
@@ -110,10 +160,14 @@ function analyse() {
   const totals = new Map();
   for (const k of all) for (const [n, v] of months[k].products) totals.set(n, (totals.get(n) || 0) + v);
 
-  result = { months, all, full, partial, totals };
+  result = { months, all, full, partial, totals, groups, last: last.key };
   $('total').textContent = money(total);
   $('count').textContent = money(count);
-  bars($('months'), all.map(k => [monthName(k), months[k].total]));
+  showAll = false;
+  drawMonths();
+  for (const id of ['mA', 'mB']) $(id).replaceChildren(...all.map(k => new Option(monthName(k), k)));
+  $('mA').value = full.length > 1 ? full[full.length - 2] : full[0];
+  $('mB').value = full[full.length - 1];
   bars($('top'), [...totals].sort((a, b) => b[1] - a[1]).slice(0, 5));
   $('answer').hidden = true;
 }
@@ -131,16 +185,19 @@ function bars(box, data) {
   }));
 }
 
-function compare() {
-  const { months, full } = result;
-  if (full.length < 2) return null;
-  const [a, b] = full.slice(-2), before = months[a], now = months[b];
-  const names = new Set([...before.products.keys(), ...now.products.keys()]);
-  const changes = [...names].map(n => {
-    const was = before.products.get(n) || 0, is = now.products.get(n) || 0;
+function changesBetween(before, now) {
+  return [...new Set([...before.keys(), ...now.keys()])].map(n => {
+    const was = before.get(n) || 0, is = now.get(n) || 0;
     return { n, was, is, diff: is - was };
   }).sort((x, y) => x.diff - y.diff);
-  return { a, b, was: before.total, is: now.total, diff: now.total - before.total, changes };
+}
+
+function compare() {
+  const { months } = result, a = $('mA').value, b = $('mB').value;
+  if (!a || !b || a === b) return null;
+  const before = months[a], now = months[b];
+  return { a, b, was: before.total, is: now.total, diff: now.total - before.total,
+    changes: changesBetween(before.products, now.products) };
 }
 
 function show(title, lines, note) {
@@ -153,7 +210,7 @@ function show(title, lines, note) {
 }
 
 const detail = c => `${c.n}: ${money(c.was)} → ${money(c.is)}`;
-const NEED = 'Add data covering at least two months to compare.';
+const NEED = 'Choose two different months. Your data needs at least two months.';
 
 function why() {
   const c = compare();
@@ -163,11 +220,16 @@ function why() {
     (down ? c.changes.filter(x => x.diff < 0) : c.changes.filter(x => x.diff > 0).reverse()).slice(0, 3);
   const pct = c.was > 0 ? ` (${Math.abs(c.diff / c.was * 100).toFixed(1)}%)` : '';
   const title = c.diff === 0 ? 'Sales did not change' : `Sales ${down ? 'fell' : 'rose'} ${money(Math.abs(c.diff))}${pct}`;
+  const extra = c.diff === 0 ? [] : result.groups.map(g => {
+    const list = changesBetween(result.months[c.a].groups[g.label] || new Map(), result.months[c.b].groups[g.label] || new Map());
+    const top = down ? list[0] : list[list.length - 1];
+    return top && (down ? top.diff < 0 : top.diff > 0) ? `${down ? 'Drop' : 'Gain'} by ${g.label}: ${detail(top)}` : null;
+  }).filter(Boolean);
+  const unfinished = result.partial && [c.a, c.b].includes(result.last);
   show(title, [`${monthName(c.a)}: ${money(c.was)}. ${monthName(c.b)}: ${money(c.is)}.`,
-    ...movers.map(x => `${down ? 'Drop' : 'Gain'} in ${detail(x)}`)],
-    'This shows which products changed. It cannot see outside causes such as competitors or holidays.' +
-    (result.partial && result.full.length < result.all.length ? ' The latest, unfinished month was left out.' :
-     result.partial ? ' The latest month looks unfinished, so compare with care.' : ''));
+    ...movers.map(x => `${down ? 'Drop' : 'Gain'} in ${detail(x)}`), ...extra],
+    'This shows what changed. It cannot see outside causes such as competitors or holidays.' +
+    (unfinished ? ' One of these months looks unfinished, so compare with care.' : ''));
 }
 
 function fix() {
@@ -202,5 +264,13 @@ $('sample').addEventListener('click', async () => {
   }
 });
 $('go').addEventListener('click', analyse);
+$('allMonths').addEventListener('click', () => { showAll = !showAll; drawMonths(); });
+for (const id of ['mA', 'mB']) $(id).addEventListener('change', () => { $('answer').hidden = true; });
+$('sumBtn').addEventListener('click', () => {
+  const open = $('summary').hidden;
+  if (open) summarise();
+  $('summary').hidden = !open;
+  $('sumBtn').setAttribute('aria-expanded', String(open));
+});
 $('why').addEventListener('click', why);
 $('fix').addEventListener('click', fix);

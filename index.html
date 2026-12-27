@@ -24,7 +24,8 @@ input::file-selector-button{font:inherit;font-weight:600;color:#3b1276;backgroun
 button{min-height:52px;width:100%;border-radius:12px;border:2px solid #c4a5ff;background:#c4a5ff;color:#2a0f57;font-size:16px;font-weight:700;margin-top:14px}
 button.alt{background:transparent;color:#fff}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.big{font-size:24px;font-weight:700}
+.big{font-size:clamp(17px,5.5vw,26px);font-weight:700;white-space:nowrap}
+.col{margin-top:12px;font-size:14px}
 .bar{display:grid;grid-template-columns:minmax(0,35%) 1fr auto;gap:8px;align-items:center;margin-top:10px;font-size:14px}
 .bar i{display:block;height:12px;border-radius:6px;background:#c4a5ff}
 ul{margin:0;padding-left:20px}li{margin-bottom:10px}
@@ -41,6 +42,9 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
   <div id="msg" class="muted" role="status"></div>
 </div>
 
+<button class="alt" id="sumBtn" hidden aria-expanded="false">Summary of headings</button>
+<div class="card" id="summary" hidden></div>
+
 <div class="card" id="map" hidden>
   <h2>Check your columns</h2>
   <label>Date<select id="cDate"></select></label>
@@ -55,8 +59,9 @@ ul{margin:0;padding-left:20px}li{margin-bottom:10px}
     <div class="card"><div class="muted">Total sales</div><div class="big" id="total"></div></div>
     <div class="card"><div class="muted">Sales rows</div><div class="big" id="count"></div></div>
   </div>
-  <div class="card"><h2>Monthly sales</h2><div id="months"></div></div>
+  <div class="card"><h2>Monthly sales</h2><div id="months"></div><button class="alt" id="allMonths" hidden></button></div>
   <div class="card"><h2>Top products</h2><div id="top"></div></div>
+  <div class="card"><h2>Compare months</h2><div class="row"><label>From<select id="mA"></select></label><label>To<select id="mB"></select></label></div></div>
   <div class="row"><button class="alt" id="why">Why?</button><button id="fix">Fix it</button></div>
   <div class="card" id="answer" role="status" hidden></div>
 </div>
