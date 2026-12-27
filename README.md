@@ -7,6 +7,7 @@ Upload sales data, see why sales changed and how to fix it.
 - Summary of headings
 - Check the date, product and amount columns
 - Automatic dashboard: KPIs, line, donut and bar charts chosen from the columns in your file
+- Comparative dashboard: sales against budget and last year (budget column, or last year plus a target %)
 - Filters for year, month, category, region and segment
 - Sortable summary table
 - PDF and PowerPoint reports, made on the device

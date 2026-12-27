@@ -31,7 +31,7 @@ function collect() {
   answer.hidden = wasHidden;
   scrollTo(0, scroll);
 
-  const charts = result.charts.map(c => ({
+  const charts = result.charts.map(c => c.type === 'pair' ? c : ({
     title: c.title, type: c.type,
     data: c.data.map(([label, value]) => ({ label, value, text: money(value) }))
   }));
@@ -94,6 +94,24 @@ function makePdf(report) {
 
   for (const chart of report.charts) {
     heading(chart.title);
+    if (chart.type === 'pair') {
+      const max = Math.max(...chart.series.flatMap(s => s.values).map(v => Math.abs(v ?? 0)), 1);
+      const colors = [[79, 109, 245], [13, 148, 136]];
+      chart.series.forEach((s, n) => { doc.setFillColor(...colors[n]); doc.rect(LEFT + n * 45, y - 3, 3, 3, 'F'); text(plain(s.name), LEFT + n * 45 + 5, 8); });
+      y += 7;
+      chart.labels.forEach((label, i) => {
+        room(11);
+        text(plain(label).slice(0, 26), LEFT, 9);
+        chart.series.forEach((s, n) => {
+          const v = s.values[i];
+          if (v !== null) { doc.setFillColor(...colors[n]); doc.rect(LEFT + 52, y - 3, Math.max(0.5, Math.abs(v) / max * 90), 3.4, 'F'); }
+          text(v === null ? '-' : money(v), LEFT + WIDTH, 9, false, undefined, { align: 'right' });
+          y += 4.5;
+        });
+        y += 2;
+      });
+      continue;
+    }
     const max = Math.max(...chart.data.map(d => Math.abs(d.value)), 1);
     if (chart.type === 'line') {
       room(55);
@@ -185,6 +203,17 @@ async function makePptx(report) {
 
   // Native charts, so they can be edited in PowerPoint.
   for (const chart of report.charts) {
+    if (chart.type === 'pair') {
+      const line = chart.kind === 'line';
+      slide(chart.title).addChart(line ? pptx.ChartType.line : pptx.ChartType.bar,
+        chart.series.map(s => ({ name: s.name, labels: chart.labels, values: s.values.map(v => v ?? 0) })), {
+          x: 0.3, y: 1, w: 9.4, h: 4.4, barDir: 'col', chartColors: ['8EA2FF', '2DD4BF'], showLegend: true, legendPos: 'b',
+          legendColor: 'FFFFFF', catAxisLabelColor: 'FFFFFF', valAxisLabelColor: LIGHT, valAxisLabelFormatCode: '#,##0',
+          valGridLine: { color: '6B46B8', size: 0.5 },
+          ...(chart.series.every(s => s.values.every(v => (v ?? 0) >= 0)) ? { valAxisMinVal: 0 } : {})
+        });
+      continue;
+    }
     const labels = d => d.label.length > 40 ? d.label.slice(0, 37) + '...' : d.label;
     if (chart.type === 'donut') {
       slide(chart.title).addChart(pptx.ChartType.doughnut, [{ name: chart.title, labels: chart.data.map(labels), values: chart.data.map(d => d.value) }], {

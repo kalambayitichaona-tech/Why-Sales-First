@@ -114,6 +114,7 @@ function card(title, ...children) {
 
 // Extra columns the dashboard can use. A missing one is left out.
 const COLUMNS = {
+  budget: ['budget', 'target', 'bütçe'],
   order: ['order id', 'order_id', 'invoice', 'receipt', 'order number'],
   profit: ['profit', 'kâr'],
   qty: ['quantity', 'qty', 'adet', 'miktar'],
@@ -335,7 +336,7 @@ function donutChart(points, total) {
 function drawCharts(list) {
   const { cols, product } = data;
   const sales = x => x.amount;
-  const panes = { trend: [], years: [], topProducts: [], moreProducts: [], places: [], customers: [] };
+  const panes = { trend: [], topProducts: [], moreProducts: [], places: [], customers: [] };
   result.charts = [];
   const chart = (pane, title, points, type = 'bar') => {
     if (!points.length) return;
@@ -356,8 +357,6 @@ function drawCharts(list) {
   // Show empty months as zero, up to where the data ends.
   const keys = result.all.filter(k => (!year || k.startsWith(year)) && (!month || k.endsWith('-' + month)));
   if (list.length) chart('trend', 'Monthly sales trend', keys.map(k => [monthName(k), byMonth.get(k) || 0]), 'line');
-  const years = [...groupBy(list, x => x.date.key.slice(0, 4))].map(([k, g]) => [k, g.reduce((s, x) => s + x.amount, 0)]).sort();
-  if (years.length > 1) chart('years', 'Sales by year', years);
 
   const byProduct = sumBy(list, product, sales);
   chart('topProducts', 'Top products', byProduct.slice(0, 5));
@@ -427,6 +426,7 @@ function render() {
   result = { ...buildMonths(scope), view };
   drawKpis(totalsOf(view), previous.length && view.length ? totalsOf(previous) : null, year);
   drawCharts(view);
+  drawBoard(scope);
   drawTable();
   setupCompare();
   result.filters = filterText();
@@ -603,6 +603,7 @@ $('clear').addEventListener('click', () => {
   setupMonths();
   render();
 });
+$('growth').addEventListener('change', render);
 $('tableBy').addEventListener('change', () => { tableAll = false; drawTable(); });
 $('allRows').addEventListener('click', () => { tableAll = !tableAll; drawTable(); });
 for (const id of ['mAm', 'mAy', 'mBm', 'mBy']) $(id).addEventListener('change', () => { $('answer').hidden = true; });

@@ -46,6 +46,17 @@ th,td{padding:8px 6px;border-bottom:1px solid #6b46b8;text-align:right;white-spa
 th:first-child,td:first-child{text-align:left;white-space:normal;min-width:110px}
 th button{min-height:44px;margin:0;padding:0;border:0;background:none;color:#e9e0ff;font-size:13px;text-align:inherit;width:auto}
 tfoot td{font-weight:700}
+#boardKpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.tile{border-radius:14px;padding:14px 8px;text-align:center;overflow-wrap:anywhere;box-shadow:0 8px 24px #0004}
+.tile b{display:block;font-size:clamp(18px,5.5vw,24px)}.tile span{font-size:13px}
+.tile:last-child:nth-child(odd){grid-column:1/-1}
+.k1{background:linear-gradient(135deg,#4f6df5,#1e3fd0)}.k2{background:linear-gradient(135deg,#0e8ca0,#0b6472)}.k3{background:linear-gradient(135deg,#b86e0b,#8a4b08)}.k4{background:linear-gradient(135deg,#238a1c,#186312)}.k5{background:linear-gradient(135deg,#0b8a63,#066247)}
+#years{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#years button{margin:0;min-height:44px;padding:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+svg .center{fill:#fff;font-size:24px;font-weight:700}
+.card svg:not(.donut){display:block;max-width:560px;margin:0 auto}
+@media (min-width:900px){main{max-width:1100px}#boardKpis{grid-template-columns:repeat(5,minmax(0,1fr))}.tile:last-child:nth-child(odd){grid-column:auto}#board{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}}
 </style>
 </head>
 <body>
@@ -92,9 +103,12 @@ tfoot td{font-weight:700}
     <button role="tab" id="tab-table" aria-controls="table">Table</button>
   </div>
   <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
+  <div id="boardKpis"></div>
+  <div class="card"><h2>Year</h2><div id="years"></div>
+    <label id="budgetInput">Budget target: last year plus %<input type="number" id="growth" value="10" step="1" inputmode="numeric"></label></div>
+  <div id="board"><div id="actualBudget"></div><div id="yearPair"></div><div id="productPair"></div><div id="budgetRing"></div></div>
   <div class="row" id="kpis"></div>
   <div id="trend"></div>
-  <div id="years"></div>
   <div class="card"><h2>Compare months</h2><div class="row"><label>First month<select id="mAm"></select></label><label>Year<select id="mAy"></select></label></div>
     <div class="row"><label>Second month<select id="mBm"></select></label><label>Year<select id="mBy"></select></label></div>
     <button id="cmp">Compare</button></div>
@@ -117,6 +131,7 @@ tfoot td{font-weight:700}
 </main>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="app.js"></script>
+<script src="board.js"></script>
 <script src="report.js"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script>
 </body>

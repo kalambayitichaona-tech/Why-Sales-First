@@ -1,11 +1,11 @@
 // Network first, so updates show at once; the saved copy is used when offline.
-const CACHE = 'why-sales-v4';
+const CACHE = 'why-sales-v5';
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 const REPORT_URLS = [
   'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js',
   'https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js'
 ];
-const FILES = ['./', 'index.html', 'app.js', 'report.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'sample-sales.csv'];
+const FILES = ['./', 'index.html', 'app.js', 'board.js', 'report.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'sample-sales.csv'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(async c => {
