@@ -1,0 +1,204 @@
+const $ = id => document.getElementById(id);
+let rows = [], result = null;
+
+const money = n => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+const monthName = k => new Date(k + '-01T12:00:00').toLocaleString('en', { month: 'short', year: 'numeric' });
+
+// Reads 1,234.50 / 1.234,50 / €12 / (5.00). Returns NaN if not a number.
+function toNumber(v) {
+  if (typeof v === 'number') return v;
+  let s = String(v ?? '').trim();
+  const negative = /^\(.*\)$/.test(s) || s.includes('-');
+  s = s.replace(/[^\d.,]/g, '');
+  if (!/\d/.test(s)) return NaN;
+  const comma = s.lastIndexOf(','), dot = s.lastIndexOf('.');
+  if (comma > -1 && dot > -1) {
+    s = comma > dot ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  } else if (comma > -1) {
+    s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+  } else if ((s.match(/\./g) || []).length > 1) {
+    s = s.replace(/\./g, '');
+  }
+  return (negative ? -1 : 1) * Number(s);
+}
+
+// Returns {key: 'YYYY-MM', day} or null.
+function toDate(v, order) {
+  let y, m, d, x;
+  if (v instanceof Date) {
+    // SheetJS dates can be a few seconds off midnight, so round to the nearest day.
+    const r = new Date(v.getTime() + 12 * 3600 * 1000);
+    y = r.getFullYear(); m = r.getMonth() + 1; d = r.getDate();
+  } else {
+    const s = String(v ?? '').trim();
+    if ((x = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) [y, m, d] = [+x[1], +x[2], +x[3]];
+    else if ((x = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/))) {
+      [d, m, y] = order === 'mdy' ? [+x[2], +x[1], +x[3]] : [+x[1], +x[2], +x[3]];
+      if (y < 100) y += 2000;
+    } else return null;
+  }
+  const check = new Date(y, m - 1, d);
+  if (check.getMonth() !== m - 1 || check.getDate() !== d) return null;
+  return { key: `${y}-${String(m).padStart(2, '0')}`, day: d };
+}
+
+function load(data, type) {
+  try {
+    const book = XLSX.read(data, { type, raw: true, cellDates: true });
+    rows = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { defval: '', raw: true });
+  } catch (e) {
+    rows = [];
+  }
+  $('out').hidden = true;
+  $('map').hidden = !rows.length;
+  if (!rows.length) { $('msg').textContent = 'Could not read any rows from that file.'; return; }
+  $('msg').textContent = `${rows.length} rows loaded.`;
+  const heads = Object.keys(rows[0]);
+  const guess = words => {
+    for (const w of words) {
+      const hit = heads.find(h => h.toLowerCase().includes(w));
+      if (hit) return hit;
+    }
+    return '';
+  };
+  const picks = {
+    cDate: guess(['date', 'tarih']),
+    cProduct: guess(['product', 'item', 'description', 'ürün', 'urun']),
+    cAmount: guess(['total', 'amount', 'revenue', 'tutar', 'sales', 'price'])
+  };
+  for (const [id, pick] of Object.entries(picks)) {
+    $(id).replaceChildren(new Option('Choose a column', ''), ...heads.map(h => new Option(h, h)));
+    $(id).value = pick;
+  }
+}
+
+function analyse() {
+  const [cd, cp, ca] = [$('cDate').value, $('cProduct').value, $('cAmount').value];
+  if (!cd || !cp || !ca) { $('msg').textContent = 'Please choose all three columns.'; return; }
+  const months = {}, products = {};
+  let total = 0, count = 0, last = null;
+  for (const r of rows) {
+    const date = toDate(r[cd], $('order').value), amount = toNumber(r[ca]);
+    if (!date || !Number.isFinite(amount)) continue;
+    const name = String(r[cp]).trim() || '(no name)';
+    total += amount; count++;
+    months[date.key] ??= { total: 0, products: new Map() };
+    months[date.key].total += amount;
+    months[date.key].products.set(name, (months[date.key].products.get(name) || 0) + amount);
+    products[name] = true;
+    if (!last || date.key > last.key || (date.key === last.key && date.day > last.day)) last = date;
+  }
+  $('out').hidden = !count;
+  if (!count) { $('msg').textContent = 'No usable rows. Check the columns and date style.'; return; }
+  const skipped = rows.length - count;
+  $('msg').textContent = `${count} rows used.` + (skipped ? ` ${skipped} skipped (bad date or amount).` : '');
+
+  // Every month from first to last, so a month with no sales shows as zero.
+  const keys = Object.keys(months).sort(), all = [];
+  for (let k = keys[0]; k <= keys[keys.length - 1];) {
+    all.push(k);
+    months[k] ??= { total: 0, products: new Map() };
+    let [y, m] = k.split('-').map(Number);
+    m === 12 ? (y++, m = 1) : m++;
+    k = `${y}-${String(m).padStart(2, '0')}`;
+  }
+  // Leave out the latest month if the data stops before it is nearly over.
+  const [ly, lm] = last.key.split('-').map(Number);
+  const partial = last.day < new Date(ly, lm, 0).getDate() - 2;
+  const full = partial && all.length > 2 ? all.slice(0, -1) : all;
+
+  const totals = new Map();
+  for (const k of all) for (const [n, v] of months[k].products) totals.set(n, (totals.get(n) || 0) + v);
+
+  result = { months, all, full, partial, totals };
+  $('total').textContent = money(total);
+  $('count').textContent = money(count);
+  bars($('months'), all.map(k => [monthName(k), months[k].total]));
+  bars($('top'), [...totals].sort((a, b) => b[1] - a[1]).slice(0, 5));
+  $('answer').hidden = true;
+}
+
+function bars(box, data) {
+  const max = Math.max(...data.map(d => d[1]), 1);
+  box.replaceChildren(...data.map(([label, value]) => {
+    const row = document.createElement('div'); row.className = 'bar';
+    const a = document.createElement('span'), t = document.createElement('span'),
+          i = document.createElement('i'), b = document.createElement('b');
+    a.textContent = label; b.textContent = money(value);
+    i.style.width = Math.max(0, value / max * 100) + '%';
+    t.append(i); row.append(a, t, b);
+    return row;
+  }));
+}
+
+function compare() {
+  const { months, full } = result;
+  if (full.length < 2) return null;
+  const [a, b] = full.slice(-2), before = months[a], now = months[b];
+  const names = new Set([...before.products.keys(), ...now.products.keys()]);
+  const changes = [...names].map(n => {
+    const was = before.products.get(n) || 0, is = now.products.get(n) || 0;
+    return { n, was, is, diff: is - was };
+  }).sort((x, y) => x.diff - y.diff);
+  return { a, b, was: before.total, is: now.total, diff: now.total - before.total, changes };
+}
+
+function show(title, lines, note) {
+  const h = document.createElement('h2'), ul = document.createElement('ul'), p = document.createElement('p');
+  h.textContent = title; p.textContent = note; p.className = 'muted';
+  ul.append(...lines.map(t => Object.assign(document.createElement('li'), { textContent: t })));
+  $('answer').replaceChildren(h, ul, p);
+  $('answer').hidden = false;
+}
+
+const detail = c => `${c.n}: ${money(c.was)} → ${money(c.is)}`;
+const NEED = 'Add data covering at least two months to compare.';
+
+function why() {
+  const c = compare();
+  if (!c) return show('Not enough data', [NEED], '');
+  const down = c.diff < 0;
+  const movers = c.diff === 0 ? [] :
+    (down ? c.changes.filter(x => x.diff < 0) : c.changes.filter(x => x.diff > 0).reverse()).slice(0, 3);
+  const pct = c.was > 0 ? ` (${Math.abs(c.diff / c.was * 100).toFixed(1)}%)` : '';
+  const title = c.diff === 0 ? 'Sales did not change' : `Sales ${down ? 'fell' : 'rose'} ${money(Math.abs(c.diff))}${pct}`;
+  show(title, [`${monthName(c.a)}: ${money(c.was)}. ${monthName(c.b)}: ${money(c.is)}.`,
+    ...movers.map(x => `${down ? 'Drop' : 'Gain'} in ${detail(x)}`)],
+    'This shows which products changed. It cannot see outside causes such as competitors or holidays.' +
+    (result.partial && result.full.length < result.all.length ? ' The latest, unfinished month was left out.' :
+     result.partial ? ' The latest month looks unfinished, so compare with care.' : ''));
+}
+
+function fix() {
+  const c = compare();
+  if (!c) return show('Not enough data', [NEED], '');
+  const tips = [];
+  for (const x of c.changes.filter(x => x.diff < 0).slice(0, 3)) {
+    tips.push(x.is <= 0
+      ? `${x.n} had no sales in ${monthName(c.b)}. Check stock and whether it is still on display.`
+      : `${x.n} fell by ${money(-x.diff)}. Check stock and price, then test a small offer for 2 weeks.`);
+  }
+  const best = c.changes[c.changes.length - 1];
+  if (best && best.diff > 0) tips.push(`${best.n} is growing. Keep it in stock and show it first.`);
+  if (!tips.length) tips.push('No product changed much. Keep tracking next month.');
+  show('Recommended actions', tips, 'These are simple ideas from your numbers, not guarantees. Check them before acting.');
+}
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (/\.csv$/i.test(f.name)) load(await f.text(), 'string');
+  else load(await f.arrayBuffer(), 'array');
+});
+$('sample').addEventListener('click', async () => {
+  try {
+    const res = await fetch('sample-sales.csv');
+    if (!res.ok) throw new Error();
+    load(await res.text(), 'string');
+  } catch (e) {
+    $('msg').textContent = 'The sample only works when the page is hosted online. Choose a file instead.';
+  }
+});
+$('go').addEventListener('click', analyse);
+$('why').addEventListener('click', why);
+$('fix').addEventListener('click', fix);

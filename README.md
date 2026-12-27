@@ -1,1 +1,18 @@
 # Why-Sales-First
+
+Upload sales data, see why sales changed and how to fix it.
+
+## Version 1
+- Upload Excel or CSV (first sheet)
+- Check the date, product and amount columns
+- Total sales, monthly chart and top products
+- **Why?** compares the last two months by product
+- **Fix it** gives simple rule-based suggestions
+
+Your file is read in your browser and is not uploaded anywhere. An internet connection is needed to load the Excel reader (SheetJS).
+
+## Run it
+Host the folder on any static host (for example Vercel), then open the page. `sample-sales.csv` is made-up test data.
+
+## Later
+Forecasts, market notes, AI questions, free and paid plans.
