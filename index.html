@@ -4,26 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Why Sales First</title>
-<meta name="theme-color" content="#6d28d9">
+<meta name="theme-color" content="#4c1d95">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f5f3ff;color:#161a2b;font-family:system-ui,sans-serif}
-main{max-width:640px;margin:0 auto;padding:20px}
-h1{font-size:24px;margin:0 0 4px;color:#6d28d9}h2{font-size:16px;margin:0 0 10px}
-.muted{color:#555b75;font-size:14px}
-.card{background:#fff;border-radius:14px;padding:16px;margin-top:14px;overflow-wrap:anywhere}
-label{display:block;margin-top:10px;font-size:14px}
-select,input{display:block;width:100%;min-height:44px;margin-top:4px;font-size:16px}
-button{min-height:52px;width:100%;border-radius:12px;border:2px solid #6d28d9;background:#6d28d9;color:#fff;font-size:16px;font-weight:700;margin-top:14px}
-button.alt{background:#fff;color:#6d28d9}
+:root{color-scheme:dark}
+html{background:#2a0f57}
+body{margin:0;min-height:100vh;background:linear-gradient(180deg,#4c1d95,#2a0f57 420px);color:#fff;font-family:system-ui,sans-serif;line-height:1.45}
+main{max-width:640px;margin:0 auto;padding:24px 16px 32px}
+h1{font-size:28px;margin:0 0 6px;letter-spacing:-.5px}h2{font-size:17px;margin:0 0 12px}
+.muted{color:#d6c9f5;font-size:14px}
+#msg{margin-top:10px}#msg:empty{margin:0}
+.card{background:#3d1a78;border:1px solid #6b46b8;border-radius:18px;padding:18px;margin-top:14px;overflow-wrap:anywhere;box-shadow:0 8px 24px #0004}
+label{display:block;margin-top:12px;font-size:14px;color:#e9e0ff}
+select,input{display:block;width:100%;min-height:48px;margin-top:6px;font-size:16px;color:#fff;background:#2a0f57;border:1px solid #8b6bd1;border-radius:10px;padding:8px 10px}
+input::file-selector-button{font:inherit;font-weight:600;color:#3b1276;background:#e9ddff;border:0;border-radius:8px;padding:6px 14px;margin-right:10px}
+button{min-height:52px;width:100%;border-radius:12px;border:2px solid #c4a5ff;background:#c4a5ff;color:#2a0f57;font-size:16px;font-weight:700;margin-top:14px}
+button.alt{background:transparent;color:#fff}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .big{font-size:24px;font-weight:700}
-.bar{display:grid;grid-template-columns:minmax(0,35%) 1fr auto;gap:8px;align-items:center;margin-top:8px;font-size:14px}
-.bar i{display:block;height:14px;border-radius:4px;background:#6d28d9}
-li{margin-bottom:8px}
+.bar{display:grid;grid-template-columns:minmax(0,35%) 1fr auto;gap:8px;align-items:center;margin-top:10px;font-size:14px}
+.bar i{display:block;height:12px;border-radius:6px;background:#c4a5ff}
+ul{margin:0;padding-left:20px}li{margin-bottom:10px}
 </style>
 </head>
 <body>
