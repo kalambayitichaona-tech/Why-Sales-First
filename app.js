@@ -82,6 +82,102 @@ function summarise() {
   $('summary').replaceChildren(title, ...items);
 }
 
+function showColumns(open) {
+  $('map').hidden = !open;
+  $('colBtn').setAttribute('aria-expanded', String(open));
+}
+
+// An exact heading wins, so "Region" is preferred over "Country/Region".
+function findColumn(heads, words) {
+  for (const w of words) {
+    const hit = heads.find(h => h.trim().toLowerCase() === w);
+    if (hit) return hit;
+  }
+  return guess(heads, words);
+}
+
+function card(title, ...children) {
+  const box = document.createElement('div'), h = document.createElement('h2');
+  box.className = 'card'; h.textContent = title;
+  box.append(h, ...children);
+  return box;
+}
+
+// Adds up amounts for each value in a column, biggest first.
+function sumBy(list, col, value) {
+  const map = new Map();
+  for (const x of list) {
+    const k = String(x.r[col]).trim() || '(blank)';
+    map.set(k, (map.get(k) || 0) + value(x));
+  }
+  return [...map].sort((a, b) => b[1] - a[1]);
+}
+
+// Builds only the figures and charts that the file has columns for.
+function dashboard(list, total, product) {
+  const heads = Object.keys(rows[0]);
+  const col = words => findColumn(heads, words);
+  const orderCol = col(['order id', 'order_id', 'invoice', 'receipt', 'order number']);
+  const profitCol = col(['profit', 'kâr']);
+  const qtyCol = col(['quantity', 'qty', 'adet', 'miktar']);
+  const num = c => x => { const n = toNumber(x.r[c]); return Number.isFinite(n) ? n : 0; };
+  const add = c => list.reduce((s, x) => s + num(c)(x), 0);
+  const sales = x => x.amount;
+
+  const kpis = [['Total sales', money(total)], ['Sales rows', money(list.length)]];
+  if (orderCol) {
+    const orders = new Set(list.map(x => String(x.r[orderCol]).trim()).filter(Boolean)).size;
+    if (orders) kpis.push(['Orders', money(orders)], ['Average order', money(total / orders)]);
+  }
+  if (profitCol) {
+    const profit = add(profitCol);
+    kpis.push(['Total profit', money(profit)]);
+    if (total > 0) kpis.push(['Profit margin', (profit / total * 100).toFixed(1) + '%']);
+  }
+  if (qtyCol) kpis.push(['Units sold', money(add(qtyCol))]);
+  $('kpis').replaceChildren(...kpis.map(([label, value]) => {
+    const box = document.createElement('div'), a = document.createElement('div'), b = document.createElement('div');
+    box.className = 'card'; a.className = 'muted'; b.className = 'big';
+    a.textContent = label; b.textContent = value;
+    box.append(a, b);
+    return box;
+  }));
+
+  const extra = [];
+  const chart = (title, data, share) => {
+    if (!data.length) return;
+    const box = document.createElement('div');
+    bars(box, data, share);
+    extra.push(card(title, box));
+  };
+  const years = new Map();
+  for (const x of list) years.set(x.date.key.slice(0, 4), (years.get(x.date.key.slice(0, 4)) || 0) + x.amount);
+  if (years.size > 1) chart('Sales by year', [...years].sort());
+
+  const byProduct = sumBy(list, product, sales);
+  if (byProduct.length > 5) chart('Lowest selling products', byProduct.slice(-5).reverse());
+  if (profitCol) {
+    chart('Products losing money', sumBy(list, product, num(profitCol)).filter(d => d[1] < 0).reverse().slice(0, 5));
+  }
+  const used = new Set([product]);
+  for (const [title, words, share] of [
+    ['Sales by category', ['category', 'kategori'], true],
+    ['Sales by sub-category', ['sub-category', 'subcategory', 'sub category']],
+    ['Sales by segment', ['segment'], true],
+    ['Sales by region', ['region', 'bölge'], true],
+    ['Top states', ['state/province', 'state', 'province']],
+    ['Top cities', ['city', 'şehir']],
+    ['Top customers', ['customer name', 'customer', 'müşteri']]
+  ]) {
+    const c = col(words);
+    if (!c || used.has(c)) continue;
+    used.add(c);
+    const data = sumBy(list, c, sales);
+    chart(title, data.slice(0, share ? 8 : 10), share && total > 0 && data.every(d => d[1] >= 0) ? total : 0);
+  }
+  $('extra').replaceChildren(...extra);
+}
+
 function drawMonths() {
   const { all, months } = result;
   const shown = showAll ? all : all.slice(-12);
@@ -98,7 +194,9 @@ function load(data, type) {
     rows = [];
   }
   $('out').hidden = true;
-  $('map').hidden = !rows.length;
+  $('map').hidden = true;
+  $('colBtn').hidden = !rows.length;
+  $('colBtn').setAttribute('aria-expanded', 'false');
   $('sumBtn').hidden = !rows.length;
   $('summary').hidden = true;
   $('sumBtn').setAttribute('aria-expanded', 'false');
@@ -114,6 +212,8 @@ function load(data, type) {
     $(id).replaceChildren(new Option('Choose a column', ''), ...heads.map(h => new Option(h, h)));
     $(id).value = pick;
   }
+  if (picks.cDate && picks.cProduct && picks.cAmount) analyse();
+  if ($('out').hidden) showColumns(true);
 }
 
 function analyse() {
@@ -121,14 +221,16 @@ function analyse() {
   if (!cd || !cp || !ca) { $('msg').textContent = 'Please choose all three columns.'; return; }
   const months = {}, heads = Object.keys(rows[0]);
   const groups = [['category', ['category', 'kategori']], ['region', ['region', 'bölge', 'city', 'state']]]
-    .map(([label, words]) => ({ label, col: heads.find(h => words.some(w => h.toLowerCase() === w)) || guess(heads, words) }))
+    .map(([label, words]) => ({ label, col: findColumn(heads, words) }))
     .filter(g => g.col && g.col !== cp);
   let total = 0, count = 0, last = null;
+  const list = [];
   for (const r of rows) {
     const date = toDate(r[cd], $('order').value), amount = toNumber(r[ca]);
     if (!date || !Number.isFinite(amount)) continue;
     const name = String(r[cp]).trim() || '(no name)';
     total += amount; count++;
+    list.push({ r, date, amount });
     months[date.key] ??= { total: 0, products: new Map(), groups: {} };
     for (const g of groups) {
       const map = months[date.key].groups[g.label] ??= new Map(), v = String(r[g.col]).trim() || '(blank)';
@@ -161,8 +263,7 @@ function analyse() {
   for (const k of all) for (const [n, v] of months[k].products) totals.set(n, (totals.get(n) || 0) + v);
 
   result = { months, all, full, partial, totals, groups, last: last.key };
-  $('total').textContent = money(total);
-  $('count').textContent = money(count);
+  dashboard(list, total, cp);
   showAll = false;
   drawMonths();
   const years = [...new Set(all.map(k => k.slice(0, 4)))];
@@ -176,14 +277,14 @@ function analyse() {
   $('answer').hidden = true;
 }
 
-function bars(box, data) {
-  const max = Math.max(...data.map(d => d[1]), 1);
+function bars(box, data, share) {
+  const max = Math.max(...data.map(d => Math.abs(d[1])), 1);
   box.replaceChildren(...data.map(([label, value]) => {
     const row = document.createElement('div'); row.className = 'bar';
     const a = document.createElement('span'), t = document.createElement('span'),
           i = document.createElement('i'), b = document.createElement('b');
-    a.textContent = label; b.textContent = money(value);
-    i.style.width = Math.max(0, value / max * 100) + '%';
+    a.textContent = label; b.textContent = money(value) + (share ? ` (${(value / share * 100).toFixed(0)}%)` : '');
+    i.style.width = Math.abs(value) / max * 100 + '%';
     t.append(i); row.append(a, t, b);
     return row;
   }));
@@ -269,7 +370,11 @@ $('sample').addEventListener('click', async () => {
     $('msg').textContent = 'The sample only works when the page is hosted online. Choose a file instead.';
   }
 });
-$('go').addEventListener('click', analyse);
+$('go').addEventListener('click', () => {
+  analyse();
+  if (!$('out').hidden) { showColumns(false); $('kpis').scrollIntoView(); }
+});
+$('colBtn').addEventListener('click', () => showColumns($('map').hidden));
 $('allMonths').addEventListener('click', () => { showAll = !showAll; drawMonths(); });
 for (const id of ['mAm', 'mAy', 'mBm', 'mBy']) $(id).addEventListener('change', () => { $('answer').hidden = true; });
 $('sumBtn').addEventListener('click', () => {

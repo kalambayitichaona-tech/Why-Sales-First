@@ -6,7 +6,7 @@ Upload sales data, see why sales changed and how to fix it.
 - Upload Excel or CSV (first sheet)
 - Summary of headings
 - Check the date, product and amount columns
-- Total sales, monthly chart and top products
+- Automatic dashboard: figures and charts chosen from the columns in your file
 - **Why?** compares any two months by product, category and region
 - **Fix it** gives simple rule-based suggestions
 
