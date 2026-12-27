@@ -165,10 +165,13 @@ function analyse() {
   $('count').textContent = money(count);
   showAll = false;
   drawMonths();
-  for (const id of ['mA', 'mB']) $(id).replaceChildren(...all.map(k => new Option(monthName(k), k)));
-  $('mA').value = full.length > 1 ? full[full.length - 2] : full[0];
-  $('mB').value = full[full.length - 1];
-  bars($('top'), [...totals].sort((a, b) => b[1] - a[1]).slice(0, 5));
+  const years = [...new Set(all.map(k => k.slice(0, 4)))];
+  const names = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleString('en', { month: 'short' }));
+  for (const [id, key] of [['mA', full[full.length - 2] || full[0]], ['mB', full[full.length - 1]]]) {
+    $(id + 'm').replaceChildren(...names.map((n, i) => new Option(n, String(i + 1).padStart(2, '0'))));
+    $(id + 'y').replaceChildren(...years.map(y => new Option(y, y)));
+    [$(id + 'y').value, $(id + 'm').value] = key.split('-');
+  }
   $('answer').hidden = true;
 }
 
@@ -192,9 +195,11 @@ function changesBetween(before, now) {
   }).sort((x, y) => x.diff - y.diff);
 }
 
+const picked = id => `${$(id + 'y').value}-${$(id + 'm').value}`;
+
 function compare() {
-  const { months } = result, a = $('mA').value, b = $('mB').value;
-  if (!a || !b || a === b) return null;
+  const { months } = result, a = picked('mA'), b = picked('mB');
+  if (a === b || !months[a] || !months[b]) return null;
   const before = months[a], now = months[b];
   return { a, b, was: before.total, is: now.total, diff: now.total - before.total,
     changes: changesBetween(before.products, now.products) };
@@ -210,7 +215,7 @@ function show(title, lines, note) {
 }
 
 const detail = c => `${c.n}: ${money(c.was)} → ${money(c.is)}`;
-const NEED = 'Choose two different months. Your data needs at least two months.';
+const NEED = 'Choose two different months that are in your data.';
 
 function why() {
   const c = compare();
@@ -265,7 +270,7 @@ $('sample').addEventListener('click', async () => {
 });
 $('go').addEventListener('click', analyse);
 $('allMonths').addEventListener('click', () => { showAll = !showAll; drawMonths(); });
-for (const id of ['mA', 'mB']) $(id).addEventListener('change', () => { $('answer').hidden = true; });
+for (const id of ['mAm', 'mAy', 'mBm', 'mBy']) $(id).addEventListener('change', () => { $('answer').hidden = true; });
 $('sumBtn').addEventListener('click', () => {
   const open = $('summary').hidden;
   if (open) summarise();
@@ -273,4 +278,5 @@ $('sumBtn').addEventListener('click', () => {
   $('sumBtn').setAttribute('aria-expanded', String(open));
 });
 $('why').addEventListener('click', why);
+$('cmp').addEventListener('click', why);
 $('fix').addEventListener('click', fix);
