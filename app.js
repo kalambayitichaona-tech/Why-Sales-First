@@ -172,6 +172,7 @@ function analyse() {
     $(id + 'y').replaceChildren(...years.map(y => new Option(y, y)));
     [$(id + 'y').value, $(id + 'm').value] = key.split('-');
   }
+  bars($('top'), [...totals].sort((a, b) => b[1] - a[1]).slice(0, 5));
   $('answer').hidden = true;
 }
 
